@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parcel-inference
+spec:
+  selector:
+    matchLabels:
+      app: parcel-inference
+  template:
+    metadata:
+      labels:
+        app: parcel-inference
+    spec:
+      containers:
+        - name: inference
+          # Replace with the serving image that loads the model and implements /readyz.
+          image: registry.example.com/parcel-inference:1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          readinessProbe:
+            # The server returns 200 after model loading and warm-up, and 503 before that.
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 2

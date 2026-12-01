@@ -1,0 +1,66 @@
+# Section 3 · machine-readable half of your design. The checker recomputes every number here.
+# Your DESIGN file (Markdown, PDF, slides, a drawn diagram — your choice) explains WHY.
+app:
+  name: Phân loại ảnh kiện hàng
+  one_line: Camera tại trạm gửi ảnh kiện hàng và nhận nhãn để định tuyến.
+load:
+  peak_rps: 200
+  peak_to_avg: 4
+  slo_p95_ms: 150
+  assumption_why: Giờ cao điểm giả định có 100 camera gửi 2 ảnh mỗi giây. Tải trung
+    bình giả định là 50 request mỗi giây.
+# Capacity, latency, and pod cold starts are design assumptions.
+tiers:
+- name: preprocess
+  kind: Deployment
+  bound: cpu
+  load_share: 1.0
+  per_replica_rps: 100
+  target_util: 0.7
+  replicas_peak: 3
+  replicas_min: 1
+  latency_s: 0.02
+  in_flight: 4.0
+  cold_start_s: 2
+  scale_signal: cpu
+  gpu:
+    type: none
+    per_replica: 0
+    sharing: none
+- name: inference
+  kind: Deployment
+  bound: gpu
+  load_share: 1.0
+  per_replica_rps: 150
+  target_util: 0.7
+  replicas_peak: 2
+  replicas_min: 1
+  latency_s: 0.04
+  in_flight: 8.0
+  cold_start_s: 10
+  scale_signal: queue_depth
+  gpu:
+    type: Tesla T4
+    per_replica: 1
+    sharing: dedicated
+evidence:             # copy from YOUR results files; the checker compares
+  from_s1: {X_gpu_img_s: 1749.4335395425685, T_cold_s: 0.24385989400070684}
+  from_s2: {queue_policy_p95_wait_s: 2, cpu_policy_p95_wait_s: 230}
+# Giá và lịch hoạt động giả định, chỉ tính GPU.
+# 1 GPU thường trực, thêm 1 GPU trong 4 giờ cao điểm: 28 GPU-giờ/ngày.
+# Với tải trung bình 50 request/giây: 4.320.000 request/ngày.
+cost:
+  gpu_hour_usd: 0.5
+  gpu_hours_per_day_min: 24
+  gpu_hours_per_day_peak: 48
+  usd_per_1k_requests: 0.0032407407407407406
+failure_modes:
+  - what: Camera mất nét hoặc bị che làm ảnh kiện hàng không đọc được.
+    detect: Theo dõi tỷ lệ ảnh mờ hoặc tối theo từng camera.
+    respond: Yêu cầu chụp lại một lần rồi chuyển kiện sang làn kiểm tra thủ công.
+  - what: Nhiều camera gửi ảnh cùng lúc khiến hàng đợi inference vượt ngân sách trễ.
+    detect: Theo dõi độ sâu hàng đợi, tuổi ảnh cũ nhất và p95 toàn tuyến.
+    respond: Tăng GPU replica theo HPA, giới hạn hàng đợi và trả tín hiệu thử lại khi quá tải.
+  - what: Pod inference thiếu bộ nhớ GPU hoặc không tải được model khi khởi động.
+    detect: Cảnh báo lỗi CUDA OOM, pod restart hoặc readiness liên tục thất bại.
+    respond: Giữ pod lỗi ngoài Service, giảm batch tối đa khi thiếu bộ nhớ và giữ phiên bản model đã kiểm chứng để rollback.
